@@ -1,0 +1,130 @@
+blueprint:
+  name: Clock Chime
+  description: >
+    On the hour, play a clock chime then strike the hour with a second sound,
+    once per hour on a 12-hour clock. Skips if the speakers are already
+    playing. Optional quiet hours with their own speakers, volume, and sounds.
+  domain: automation
+  input:
+    speakers:
+      name: Speakers
+      selector:
+        entity:
+          domain: media_player
+    volume:
+      name: Volume
+      default: 0.8
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.05
+    chime_sound:
+      name: Chime sound
+      description: Opening chime.
+      selector:
+        media:
+    strike_sound:
+      name: Strike sound
+      description: Repeated once per hour.
+      selector:
+        media:
+    quiet_hours_enabled:
+      name: Quiet hours
+      description: Use different speakers, volume, and sounds during quiet hours.
+      default: false
+      selector:
+        boolean:
+    quiet_start:
+      name: Quiet hours start
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      default: "06:00:00"
+      selector:
+        time:
+    quiet_speakers:
+      name: Quiet hours speakers
+      default: []
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    quiet_volume:
+      name: Quiet hours volume
+      default: 0.3
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.05
+    quiet_chime_sound:
+      name: Quiet hours chime sound
+      default: []
+      selector:
+        media:
+    quiet_strike_sound:
+      name: Quiet hours strike sound
+      default: []
+      selector:
+        media:
+variables:
+  quiet_enabled: !input quiet_hours_enabled
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  is_quiet: >
+    {{ quiet_enabled and (now().strftime('%H:%M:%S') >= quiet_start
+       or now().strftime('%H:%M:%S') < quiet_end) }}
+  speakers: "{{ quiet_speakers if is_quiet and quiet_speakers else speakers_input }}"
+triggers:
+  - trigger: time_pattern
+    minutes: "00"
+    seconds: "00"
+conditions:
+  - condition: not
+    conditions:
+      - condition: state
+        entity_id: !input speakers
+        state: playing
+actions:
+  - variables:
+      current_hour: "{{ now().hour if now().hour <= 12 else now().hour - 12 }}"
+      speakers_input: !input speakers
+      quiet_speakers: !input quiet_speakers
+  - action: media_player.volume_set
+    data:
+      volume_level: "{{ quiet_volume if is_quiet else volume }}"
+    target:
+      entity_id: "{{ speakers }}"
+  - action: media_player.play_media
+    data:
+      announce: true
+      media_content_id: "{{ quiet_chime if is_quiet and quiet_chime else chime }}"
+      media_content_type: music
+    target:
+      entity_id: "{{ speakers }}"
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: "{{ speakers }}"
+        to: idle
+    timeout:
+      seconds: 25
+  - repeat:
+      count: "{{ current_hour if current_hour > 0 else 12 }}"
+      sequence:
+        - action: media_player.play_media
+          data:
+            announce: true
+            media_content_id: "{{ quiet_strike if is_quiet and quiet_strike else strike }}"
+            media_content_type: music
+          target:
+            entity_id: "{{ speakers }}"
+        - wait_for_trigger:
+            - trigger: state
+              entity_id: "{{ speakers }}"
+              to: idle
+          timeout:
+            seconds: 5
+mode: single
