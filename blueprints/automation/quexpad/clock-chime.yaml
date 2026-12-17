@@ -65,6 +65,22 @@ blueprint:
       default: []
       selector:
         media:
+    half_hour_enabled:
+      name: Half hour chime
+      description: Also chime once at half past the hour.
+      default: false
+      selector:
+        boolean:
+    half_hour_sound:
+      name: Half hour sound
+      default: []
+      selector:
+        media:
+    quiet_half_hour_sound:
+      name: Quiet hours half hour sound
+      default: []
+      selector:
+        media:
     quiet_strike_sound:
       name: Quiet hours strike sound
       default: []
@@ -82,13 +98,45 @@ triggers:
   - trigger: time_pattern
     minutes: "00"
     seconds: "00"
+    id: hour
+  - trigger: time_pattern
+    minutes: "30"
+    seconds: "00"
+    id: half
 conditions:
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: hour
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: half
+          - condition: template
+            value_template: "{{ half_hour_enabled }}"
   - condition: not
     conditions:
       - condition: state
         entity_id: !input speakers
         state: playing
 actions:
+  - if:
+      - condition: trigger
+        id: half
+    then:
+      - action: media_player.volume_set
+        data:
+          volume_level: "{{ quiet_volume if is_quiet else volume }}"
+        target:
+          entity_id: "{{ speakers }}"
+      - action: media_player.play_media
+        data:
+          announce: true
+          media_content_id: "{{ quiet_half if is_quiet and quiet_half else half_sound }}"
+          media_content_type: music
+        target:
+          entity_id: "{{ speakers }}"
+      - stop: Half hour chime done
   - variables:
       current_hour: "{{ now().hour if now().hour <= 12 else now().hour - 12 }}"
       speakers_input: !input speakers
