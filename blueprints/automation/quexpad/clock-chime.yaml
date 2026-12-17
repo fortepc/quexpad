@@ -37,16 +37,25 @@ blueprint:
         boolean:
     quiet_start:
       name: Quiet hours start
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: "22:00:00"
       selector:
         time:
     quiet_end:
       name: Quiet hours end
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: "06:00:00"
       selector:
         time:
     quiet_speakers:
       name: Quiet hours speakers
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: []
       selector:
         entity:
@@ -54,6 +63,9 @@ blueprint:
           multiple: true
     quiet_volume:
       name: Quiet hours volume
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: 0.3
       selector:
         number:
@@ -62,6 +74,9 @@ blueprint:
           step: 0.05
     quiet_chime_sound:
       name: Quiet hours chime sound
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: []
       selector:
         media:
@@ -73,16 +88,25 @@ blueprint:
         boolean:
     half_hour_sound:
       name: Half hour sound
+      visible:
+        field: half_hour_enabled
+        value: true
       default: []
       selector:
         media:
     quiet_half_hour_sound:
       name: Quiet hours half hour sound
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: []
       selector:
         media:
     quiet_strike_sound:
       name: Quiet hours strike sound
+      visible:
+        field: quiet_hours_enabled
+        value: true
       default: []
       selector:
         media:
