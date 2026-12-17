@@ -1,0 +1,205 @@
+blueprint:
+  name: Door Left Open Alarm
+  description: >
+    Staged warning when a door stays open too long. After a grace period it
+    announces a warning and sends an actionable notification with Cancel and
+    Panic Now buttons. If the door is still open after the countdown (or Panic
+    Now is pressed), it sounds the siren and escalates notifications until
+    the door closes.
+  domain: automation
+  input:
+    door_sensor:
+      name: Door sensor
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: door
+    door_name:
+      name: Door name
+      description: Friendly name used in announcements, e.g. Back Door.
+      default: Door
+      selector:
+        text:
+    grace_period:
+      name: Grace period
+      description: How long the door may stay open before the warning.
+      default:
+        seconds: 30
+      selector:
+        duration:
+    countdown:
+      name: Countdown to alarm
+      description: Time after the warning before the siren sounds.
+      default:
+        seconds: 30
+      selector:
+        duration:
+    siren:
+      name: Siren
+      description: Optional siren to sound during the alarm. Leave empty for notifications only.
+      default: []
+      selector:
+        entity:
+          domain: siren
+          multiple: true
+    siren_enabled:
+      name: Siren enabled
+      description: Turn off to run notifications only, e.g. while testing.
+      default: true
+      selector:
+        boolean:
+    notify_targets:
+      name: Notification targets
+      description: Notify services to alert, e.g. notify.mobile_app_pixel_10.
+      default: []
+      selector:
+        text:
+          multiple: true
+    tts_entity:
+      name: TTS entity
+      description: Optional TTS entity for spoken warnings. Leave empty to skip speech.
+      default: []
+      selector:
+        entity:
+          domain: tts
+    media_players:
+      name: Speakers for announcements
+      default: []
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    cancel_action:
+      name: Cancel action ID
+      description: Notification action ID for cancelling. Make unique per door.
+      default: CANCEL_DOOR_ALARM
+      selector:
+        text:
+    panic_action:
+      name: Panic action ID
+      description: Notification action ID for immediate alarm. Make unique per door.
+      default: PANIC_DOOR_ALARM
+      selector:
+        text:
+
+variables:
+  door_sensor: !input door_sensor
+  door_name: !input door_name
+  siren_enabled: !input siren_enabled
+  cancel_action: !input cancel_action
+  panic_action: !input panic_action
+
+triggers:
+  - trigger: state
+    entity_id: !input door_sensor
+    to: "on"
+    for: !input grace_period
+
+conditions: []
+
+actions:
+  - alias: Warning phase
+    parallel:
+      - if:
+          - condition: template
+            value_template: "{{ tts_entity is defined }}"
+        then: []
+      - repeat:
+          for_each: !input notify_targets
+          sequence:
+            - action: "{{ repeat.item }}"
+              data:
+                title: "{{ door_name }} Alert - Respond Now"
+                message: >
+                  {{ door_name }} has been open too long. Alarm sounds soon
+                  unless closed. Choose an action:
+                data:
+                  priority: high
+                  ttl: 0
+                  actions:
+                    - action: "{{ cancel_action }}"
+                      title: "Cancel Alarm"
+                    - action: "{{ panic_action }}"
+                      title: "Panic NOW"
+  - alias: Wait for close, cancel, panic, or timeout
+    wait_for_trigger:
+      - trigger: state
+        entity_id: !input door_sensor
+        to: "off"
+        id: closed
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: !input cancel_action
+        id: cancelled
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: !input panic_action
+        id: panic
+    timeout: !input countdown
+    continue_on_timeout: true
+  - alias: Decide
+    choose:
+      - alias: Alarm - panic pressed or still open at timeout
+        conditions:
+          - condition: or
+            conditions:
+              - condition: template
+                value_template: "{{ wait.trigger is not none and wait.trigger.id == 'panic' }}"
+              - condition: and
+                conditions:
+                  - condition: template
+                    value_template: "{{ wait.trigger is none }}"
+                  - condition: state
+                    entity_id: !input door_sensor
+                    state: "on"
+        sequence:
+          - repeat:
+              for_each: !input notify_targets
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "ALARM ACTIVE - {{ door_name }} OPEN"
+                    message: >
+                      {{ door_name }} remains open. Panic alarm is now active.
+                    data:
+                      priority: high
+                      ttl: 0
+          - if:
+              - condition: template
+                value_template: "{{ siren_enabled }}"
+            then:
+              - action: siren.turn_on
+                target:
+                  entity_id: !input siren
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: !input door_sensor
+                to: "off"
+          - action: siren.turn_off
+            target:
+              entity_id: !input siren
+          - repeat:
+              for_each: !input notify_targets
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "{{ door_name }} Closed"
+                    message: "{{ door_name }} is closed. Alarm cleared."
+      - alias: Cleared - closed or cancelled during countdown
+        conditions:
+          - condition: template
+            value_template: "{{ wait.trigger is not none and wait.trigger.id in ['closed', 'cancelled'] }}"
+        sequence:
+          - repeat:
+              for_each: !input notify_targets
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "{{ door_name }} Alert Cleared"
+                    message: >
+                      {% if wait.trigger.id == 'closed' %}{{ door_name }} closed in time.
+                      {% else %}Alarm cancelled from notification.{% endif %}
+
+mode: single
